@@ -55,8 +55,10 @@ function authorized(req) {
   return SECRET && req.headers.authorization === `Bearer ${SECRET}`;
 }
 
+// New ids are 32 hex chars; ids issued by the old generator may be shorter
+// than 20, so accept any existing record's id for lookup and retirement.
 function validId(id) {
-  return /^[a-z0-9]{20,64}$/.test(id);
+  return /^[a-z0-9]{20,64}$/.test(id) || (/^[a-z0-9]{1,64}$/.test(id) && records.has(id));
 }
 
 function artifactIdFromHost(host) {
@@ -219,14 +221,16 @@ async function control(req, res) {
     const directory = await fsp.realpath(payload.directory).catch(() => null);
     if (!directory || !(await fsp.stat(directory).catch(() => null))?.isDirectory()) return json(res, 400, { error: 'directory_not_found' });
     let id;
-    do { id = crypto.randomBytes(15).toString('base64').replace(/[+/=]/g, '').toLowerCase(); } while (records.has(id));
+    // Hex keeps the id DNS-label-safe at a fixed 32 chars (128 bits). The old
+    // base64-with-stripping scheme produced ids shorter than validId allowed.
+    do { id = crypto.randomBytes(16).toString('hex'); } while (records.has(id));
     const record = { id, session_id: payload.session_id, directory, rewrite_rule: payload.rewrite_rule || null, status: 'active', created_at: new Date().toISOString() };
     records.set(id, record); active.set(id, record);
     await saveState();
     return json(res, 201, record);
   }
-  const match = url.pathname.match(/^\/artifacts\/([a-z0-9]{20,64})$/);
-  if (match && req.method === 'DELETE') {
+  const match = url.pathname.match(/^\/artifacts\/([a-z0-9]{1,64})$/);
+  if (match && validId(match[1]) && req.method === 'DELETE') {
     const record = records.get(match[1]);
     if (!record) return json(res, 404, { error: 'artifact_not_found' });
     record.status = 'stopped'; record.stopped_at = new Date().toISOString(); active.delete(record.id);
