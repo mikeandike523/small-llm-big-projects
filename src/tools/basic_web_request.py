@@ -11,6 +11,12 @@ from src.utils.http.helpers import (
     load_latest_service_tokens_from_db,
     validate_string_list,
 )
+from src.utils.http.form_encoding import (
+    FORM_FIELD_VALUE_SCHEMA,
+    FORM_URLENCODED_CONTENT_TYPE,
+    encode_form_body,
+    is_form_urlencoded_content_type,
+)
 from src.tools._validate_timeout import validate_timeout
 from src.tools._cancellation import check_cancelled, get_cancel_event
 from src.tools._async_http import request_with_cancel
@@ -31,7 +37,9 @@ DEFINITION: dict = {
             "them in header values as 'service_token:<provider_name>'. "
             "If exactly one token is loaded and no Authorization header is provided, "
             "Bearer auth is injected automatically. "
-            "For large responses use target='session_memory' to avoid inline context bloat."
+            "For large responses use target='session_memory' to avoid inline context bloat. "
+            "To submit an HTML-style form (application/x-www-form-urlencoded), "
+            "pass the fields as an object in 'form'; it is encoded for you."
         ),
         "parameters": {
             "type": "object",
@@ -42,7 +50,9 @@ DEFINITION: dict = {
                     "description": (
                         "The MIME content type of the request body. "
                         "Omit for requests with no body (e.g. GET). "
-                        "Required when body is a JSON object."
+                        "Required when body is an object. "
+                        "Optional with 'form' (defaults to "
+                        "application/x-www-form-urlencoded)."
                     ),
                 },
                 "accept": {
@@ -68,8 +78,26 @@ DEFINITION: dict = {
                         "Optional body data. Can be a plain string or an object. "
                         "If content_type is JSON-like (e.g. application/json), "
                         "objects are automatically serialized to JSON. "
-                        "Pass a raw string for exact body control."
+                        "If content_type is application/x-www-form-urlencoded, "
+                        "objects are form-encoded (same rules as 'form'). "
+                        "Pass a raw string for exact body control. "
+                        "Do not combine with 'form'."
                     ),
+                },
+                "form": {
+                    "type": "object",
+                    "description": (
+                        "Form fields to send as an application/x-www-form-urlencoded "
+                        'body, e.g. {"username": "ada", "remember": true}. '
+                        "Values may be strings, numbers, booleans, null (empty value), "
+                        "or a list of those (the key is repeated once per item: "
+                        '{"tag": ["a", "b"]} -> tag=a&tag=b). '
+                        "Values are URL-encoded for you -- do not pre-encode them. "
+                        "Sets the Content-Type automatically. Use with POST, PUT, "
+                        "PATCH or DELETE; for GET put parameters in the url's query "
+                        "string instead. Do not combine with 'body'."
+                    ),
+                    "additionalProperties": FORM_FIELD_VALUE_SCHEMA,
                 },
                 "timeout": {
                     "type": "integer",
@@ -173,14 +201,46 @@ def execute(args, session_data, special_resources=None):
 
     headers: dict[str, str] = (args.get("headers") or {}).copy()
     body: str | dict | None = args.get("body")
+    form: dict | None = args.get("form")
+
+    if form is not None:
+        if body is not None:
+            return "Error: pass either 'form' or 'body', not both."
+        if method == "GET":
+            return (
+                "Error: 'form' sends a request body, which GET does not use. "
+                "Put the parameters in the url's query string, or use POST."
+            )
+        if content_type is None:
+            content_type = FORM_URLENCODED_CONTENT_TYPE
+        elif not is_form_urlencoded_content_type(content_type):
+            return (
+                f"Error: 'form' is always sent as {FORM_URLENCODED_CONTENT_TYPE}, "
+                f"but content_type is {content_type!r}. Omit content_type, or "
+                "use 'body' for other content types."
+            )
+        body = form
 
     if isinstance(body, dict):
         if content_type is None:
-            return "Error: 'body' is an object but 'content_type' was not provided. Specify a JSON content type or pass a string body."
+            return (
+                "Error: 'body' is an object but 'content_type' was not provided. "
+                "Specify a JSON or application/x-www-form-urlencoded content "
+                "type, use 'form' for form fields, or pass a string body."
+            )
         if is_json_content_type(content_type):
             body = json.dumps(body)
+        elif is_form_urlencoded_content_type(content_type):
+            try:
+                body = encode_form_body(body)
+            except ValueError as e:
+                return f"Error: {e}"
         else:
-            return "Error: 'body' is an object but content_type is not JSON-like. Pass a string body or use a JSON content type."
+            return (
+                "Error: 'body' is an object but content_type is neither JSON-like "
+                "nor application/x-www-form-urlencoded. Pass a string body or use "
+                "one of those content types."
+            )
     debug_show_bad_json: bool = bool(args.get("debug_show_bad_json", False))
     pretty_json: bool = bool(args.get("pretty_json", True))
 

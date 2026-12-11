@@ -137,6 +137,61 @@ def run(env: TestEnv, server: MicroServer | None = None):
             "hello world" in r7,
             f"got: {r7!r}",
         )
+        # form: object -> application/x-www-form-urlencoded body
+        form_args = {
+            "url": f"{server.base_url}/echo",
+            "method": "POST",
+            "accept": "application/json",
+            "timeout": 10,
+        }
+        r8, _ = execute_tool(
+            "basic_web_request",
+            {
+                **form_args,
+                "form": {"name": "Ada Lovelace", "tag": ["a&b", "c"], "ok": True},
+            },
+            env.session_data,
+        )
+        cl.check(
+            "form encodes object",
+            "form fields are URL-encoded, lists repeat the key, booleans are lowercase",
+            "name=Ada+Lovelace&tag=a%26b&tag=c&ok=true" in r8,
+            f"got: {r8!r}",
+        )
+        cl.check(
+            "form sets content type",
+            "form sends Content-Type application/x-www-form-urlencoded",
+            "application/x-www-form-urlencoded" in r8,
+            f"got: {r8!r}",
+        )
+
+        r9, _ = execute_tool(
+            "basic_web_request",
+            {
+                **form_args,
+                "content_type": "application/x-www-form-urlencoded",
+                "body": {"q": "x y"},
+            },
+            env.session_data,
+        )
+        cl.check(
+            "object body with form content type",
+            "An object body with a form content_type is form-encoded",
+            "q=x+y" in r9,
+            f"got: {r9!r}",
+        )
+
+        r10, _ = execute_tool(
+            "basic_web_request",
+            {**form_args, "form": {"a": "1"}, "body": "raw"},
+            env.session_data,
+        )
+        cl.check(
+            "form and body rejected",
+            "Passing both form and body returns an error",
+            r10.startswith("Error:") and "not both" in r10,
+            f"got: {r10!r}",
+        )
     except Exception as e:
         cl.record_exception(e)
     return cl.result()

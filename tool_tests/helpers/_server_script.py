@@ -52,7 +52,15 @@ class _Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(length).decode("utf-8")
             self._send(
-                200, "application/json", json.dumps({"method": "POST", "body": body})
+                200,
+                "application/json",
+                json.dumps(
+                    {
+                        "method": "POST",
+                        "body": body,
+                        "content_type": self.headers.get("Content-Type"),
+                    }
+                ),
             )
         else:
             self._send(404, "text/plain", "not found")

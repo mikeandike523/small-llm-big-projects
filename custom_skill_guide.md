@@ -325,6 +325,34 @@ returns `NextTool("basic_web_request", ...)`) is the full example in
 blurb`, §5) when deciding whether `stock_info_get_quote` should be offered
 for a given request.
 
+### Skills that submit HTML-style forms
+
+Many simple web APIs and login/search endpoints expect
+`application/x-www-form-urlencoded` rather than JSON. `basic_web_request`
+handles this with a `form` object — the skill text only has to tell the
+model which fields to send, never how to encode them:
+
+```markdown
+<!-- skills/newsletter.md -->
+## Skill: Newsletter
+
+To subscribe someone, call `basic_web_request` with
+`method="POST"`, `url="https://example.com/subscribe"` and
+`form={"email": "<address>", "lists": ["news"]}`.
+
+- Do not URL-encode the values yourself and do not set `content_type`;
+  `form` does both.
+- A list value repeats the field (`lists=news&lists=offers`).
+- Never use `form` with GET — put GET parameters in the URL.
+```
+
+For a fixed endpoint, prefer pairing the skill with a wrapper tool instead
+(`tools/newsletter/subscribe.py`, a single `email` argument, `execute`
+returns `NextTool("basic_web_request", {..., "form": {...}})`) — the full
+example and the encoding rules are in `custom_tool_guide.md` §11.6. As with
+`stock_info`, a wrapper means the model can't get the URL or field names
+wrong, and smaller models do noticeably better with one-argument tools.
+
 ---
 
 ## 7. Dependencies

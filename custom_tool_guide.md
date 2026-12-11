@@ -812,7 +812,7 @@ DEFINITION = extend_tool_definition(
     # Drop everything request-shape-specific; keep what's still generically
     # useful (timeout).
     remove_keys=[
-        "url", "method", "content_type", "headers", "body",
+        "url", "method", "content_type", "headers", "body", "form",
         "debug_show_bad_json", "load_service_tokens", "target", "memory_key",
     ],
 )
@@ -837,6 +837,89 @@ today, so both the `needs_approval` and `execute` chains resolve to "no
 approval needed" for the same tool with the same args, no divergence risk.
 The final tool name is `stock_info_get_quote` (§6's namespace prefix), only
 active on subturns where the `stock_info` skill is active (§6).
+
+`remove_keys` lists **every** request-shape parameter of `basic_web_request`,
+including newer ones like `form`. A key you forget to remove stays visible to
+the model on your wrapper (inherited from the original `DEFINITION`) even
+though your `execute` ignores it — so re-check this list when the wrapped
+tool gains parameters.
+
+### 11.6 Worked example: posting a form (`application/x-www-form-urlencoded`)
+
+`basic_web_request` takes a `form` object and does the encoding itself, so a
+wrapper never needs `urllib.parse` or a hand-built body string — just put a
+plain dict in the delegated args:
+
+```python
+# tools/newsletter/subscribe.py
+from src.tools import NextTool, basic_web_request, extend_tool_definition
+
+DEFINITION = extend_tool_definition(
+    basic_web_request.DEFINITION,
+    {
+        "function": {
+            "name": "subscribe",
+            "description": "Subscribe an email address to the newsletter.",
+            "parameters": {
+                "properties": {
+                    "email": {"type": "string", "description": "Address to subscribe."},
+                },
+                "required": ["email"],
+            },
+        },
+    },
+    remove_keys=[
+        "url", "method", "content_type", "headers", "body", "form",
+        "debug_show_bad_json", "load_service_tokens", "target", "memory_key",
+    ],
+)
+
+
+def execute(args, session_data, special_resources=None):
+    return NextTool(
+        "basic_web_request",
+        {
+            "url": "https://example.com/subscribe",
+            "method": "POST",
+            "form": {"email": args["email"], "lists": ["news", "offers"], "confirm": True},
+        },
+    )
+```
+
+This sends `email=a%2Bb%40example.com&lists=news&lists=offers&confirm=true`
+with `Content-Type: application/x-www-form-urlencoded`. The encoding rules
+(shared with an object `body` sent under a form `content_type`, both via
+`src/utils/http/form_encoding.py`'s `encode_form_body`):
+
+| Value in `form` | Sent as |
+|---|---|
+| `"Ada Lovelace"` | `Ada+Lovelace` (URL-encoded for you — never pre-encode) |
+| `3` / `2.5` | `3` / `2.5` |
+| `true` / `false` | `true` / `false` (lowercase, not Python's `True`) |
+| `null` | empty value (`key=`) |
+| `["a", "b"]` | the key repeated: `key=a&key=b` |
+| nested object, or a list inside a list | **error** — flatten it yourself, e.g. `"user[name]": "Ada"` |
+
+Field order is preserved. `form` must not be combined with `body`, is
+rejected on `GET` (put parameters in the URL's query string instead), and
+`content_type` may be omitted or set to an
+`application/x-www-form-urlencoded` variant (e.g. with `; charset=UTF-8`) —
+anything else is an error. `headers` and `load_service_tokens` still work
+alongside `form` for authenticated form posts.
+
+Forwarding notes:
+
+- The delegated args are validated against `basic_web_request`'s schema
+  (§11.1): `form` must be an object. A wrapper that passes a pre-encoded
+  string (`"form": "a=1"`) fails loudly with a schema error before any
+  request is sent — pass the dict, or use `body` + `content_type` for a raw
+  string.
+- Encoding happens in the terminal hop, so the `NextTool` args your
+  `needs_approval`/`dirty_effects`/`execute` return stay plain dicts and
+  compare equal in the divergence check (§11.3) as long as you build them
+  the same way (e.g. one shared helper, as above).
+- If you'd rather let the model supply arbitrary fields, keep `form` out of
+  `remove_keys` and forward `args["form"]` through unchanged.
 
 ---
 
