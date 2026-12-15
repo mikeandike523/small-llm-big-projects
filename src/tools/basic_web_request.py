@@ -33,8 +33,9 @@ DEFINITION: dict = {
         "name": "basic_web_request",
         "description": (
             "Make an HTTP or HTTPS request. "
-            "Supports service tokens: list provider names in load_service_tokens and reference "
-            "them in header values as 'service_token:<provider_name>'. "
+            "Supports service tokens: list them in load_service_tokens as '<provider>' or "
+            "'<provider>:<name>' and reference them in header values as "
+            "'service_token:<provider>' or 'service_token:<provider>:<name>'. "
             "If exactly one token is loaded and no Authorization header is provided, "
             "Bearer auth is injected automatically. "
             "For large responses use target='session_memory' to avoid inline context bloat. "
@@ -131,11 +132,13 @@ DEFINITION: dict = {
                 "load_service_tokens": {
                     "type": "array",
                     "description": (
-                        "A list of service tokens (categorized by provider name) "
-                        "to load for this request. "
-                        "Use a service token in header item values, using the special "
-                        "syntax service_token:<provider_name> "
-                        "for example, Authorization: Bearer service_token:<provider_name>. "
+                        "A list of service tokens to load for this request, each "
+                        "either '<provider>' (its most recently created token) or "
+                        "'<provider>:<name>' (a specific named token). "
+                        "Use a service token in header item values with the special "
+                        "syntax service_token:<entry>, where <entry> is written exactly "
+                        "as in this list, for example, "
+                        "Authorization: Bearer service_token:<provider>:<name>. "
                         "If exactly one token is loaded and no Authorization header is provided, "
                         "Authorization: Bearer <token> is applied automatically."
                     ),
@@ -265,7 +268,7 @@ def execute(args, session_data, special_resources=None):
         if missing:
             missing_list = ", ".join(missing)
             return (
-                "Error: No service token found for provider(s): "
+                "Error: No service token found for: "
                 f"{missing_list}. "
                 "Create one with your service-token set command."
             )

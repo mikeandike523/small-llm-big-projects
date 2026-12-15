@@ -23,13 +23,16 @@ def service_token(): ...
               
 Optional token name.
 
-For human use only.
+Agents can request a specific token as <provider>:<name>.
 
-Agents will use the most recently created token for the
-given provider.
+If they request only <provider>, the most recently created
+token for that provider is used.
 
-If you want a separate token for a sub-service in a given provider
-Use a dot-delimited provider name instead
+A provider whose own name is exactly "<provider>:<name>" takes
+precedence over a named token.
+
+You can also use a dot-delimited provider name for a separate
+token for a sub-service in a given provider
 
 E.g. (hypothetical)
 

@@ -1,7 +1,9 @@
 import json
+import re
 from typing import Any
 
 from src.data import get_pool
+from src.utils.service_tokens import resolve_service_token
 
 
 def is_json_content_type(content_type: str | None) -> bool:
@@ -61,54 +63,38 @@ def validate_string_list(value: Any, field_name: str) -> list[str] | None:
 
 
 def load_latest_service_tokens_from_db(
-    providers: list[str],
+    slugs: list[str],
 ) -> tuple[dict[str, str], list[str]]:
     """
-    Load the most recently created token for each provider.
+    Load the token for each '<provider>' or '<provider>:<name>' slug.
+
+    See resolve_service_token for how a slug is matched to a token.
 
     Returns:
-      (tokens_by_provider, missing_providers)
+      (tokens_by_slug, missing_slugs)
 
-    Missing providers means the query succeeded, but no token rows were found
-    for those providers.
+    Tokens are keyed by the slug as requested, not by the provider it resolved
+    to, so that two names under one provider stay distinct and header
+    references can be matched back to the text the caller wrote.
+
+    Missing slugs means the queries succeeded, but no token matched.
     """
-    if not providers:
+    slugs_unique = list(dict.fromkeys([s.strip() for s in slugs if s and s.strip()]))
+    if not slugs_unique:
         return {}, []
 
-    providers_unique = list(
-        dict.fromkeys([p.strip() for p in providers if p and p.strip()])
-    )
-    if not providers_unique:
-        return {}, []
-
-    placeholders = ", ".join(["%s"] * len(providers_unique))
-
-    sql = f"""
-        SELECT provider, value
-        FROM (
-            SELECT
-                provider,
-                value,
-                ROW_NUMBER() OVER (
-                    PARTITION BY provider
-                    ORDER BY created_at DESC
-                ) AS rn
-            FROM service_tokens
-            WHERE provider IN ({placeholders})
-        ) t
-        WHERE rn = 1
-    """
-
-    pool = get_pool()
     tokens: dict[str, str] = {}
+    missing: list[str] = []
 
-    with pool.get_connection() as conn:
+    with get_pool().get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(sql, tuple(providers_unique))
-            for provider, token_value in cur.fetchall():
-                tokens[str(provider)] = str(token_value)
+            for slug in slugs_unique:
+                value = resolve_service_token(cur, slug)
+                if value is None:
+                    missing.append(slug)
+                else:
+                    tokens[slug] = value
 
-    missing = [p for p in providers_unique if p not in tokens]
     return tokens, missing
 
 
@@ -116,22 +102,28 @@ def apply_service_tokens_to_headers(
     headers: dict[str, str],
     tokens: dict[str, str],
 ) -> dict[str, str]:
-    """Replace occurrences of 'service_token:<provider>' inside header values."""
-    out = headers.copy()
+    """Replace occurrences of 'service_token:<slug>' inside header values.
 
-    for hk, hv in out.items():
-        if not isinstance(hv, str) or "service_token:" not in hv:
-            continue
+    Only slugs present in tokens are replaced. One slug can be a prefix of
+    another ('slack' and 'slack:bot'), so the longest is matched first;
+    otherwise 'service_token:slack:bot' could become '<slack token>:bot'.
+    Everything is replaced in a single pass so that text inside an already
+    substituted token value is never treated as another reference.
+    """
+    if not tokens:
+        return headers.copy()
 
-        new_val = hv
-        for provider, token_value in tokens.items():
-            needle = f"service_token:{provider}"
-            if needle in new_val:
-                new_val = new_val.replace(needle, token_value)
+    slugs = sorted(tokens, key=len, reverse=True)
+    pattern = re.compile(f"service_token:({'|'.join(map(re.escape, slugs))})")
 
-        out[hk] = new_val
-
-    return out
+    return {
+        key: (
+            pattern.sub(lambda m: tokens[m.group(1)], value)
+            if isinstance(value, str)
+            else value
+        )
+        for key, value in headers.items()
+    }
 
 
 def ensure_session_memory(session_data: dict) -> dict:
