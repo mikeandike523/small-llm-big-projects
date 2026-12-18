@@ -24,7 +24,7 @@ DEFINITION: dict = {
                     "type": "string",
                     "description": (
                         "The memory key to write the result to. "
-                        "Required when target is 'session_memory'."
+                        "Required when target is 'session_memory'; must be omitted otherwise."
                     ),
                 },
             },
@@ -44,7 +44,11 @@ def needs_approval(
 def execute(
     args: dict, session_data: dict | None = None, special_resources: dict | None = None
 ) -> str:
-    from src.tools._memory import ensure_session_memory
+    from src.tools._memory import ensure_session_memory, validate_memory_target
+
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
 
     sr = special_resources or {}
     target: str = args.get("target", "return_value")

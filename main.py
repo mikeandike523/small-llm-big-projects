@@ -24,6 +24,10 @@ for _stream in (_sys.stdout, _sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
+# First, so the launcher's SLBP_STDIN_IS_TTY is cleared before any command can
+# start a child process that would inherit it.
+importlib.import_module("src.utils.cli.stdin")
+
 importlib.import_module("src.cli_routes.endpoint")
 importlib.import_module("src.cli_routes.model")
 importlib.import_module("src.cli_routes.param")
@@ -31,6 +35,7 @@ importlib.import_module("src.cli_routes.chat")
 importlib.import_module("src.cli_routes.session")
 importlib.import_module("src.cli_routes.server")
 importlib.import_module("src.cli_routes.service_token")
+importlib.import_module("src.cli_routes.skill_param")
 importlib.import_module("src.cli_routes.dashboard")
 importlib.import_module("src.cli_routes.profile")
 importlib.import_module("src.cli_routes.desktop")

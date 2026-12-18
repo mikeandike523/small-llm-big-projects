@@ -4,6 +4,7 @@ import json
 import re
 from typing import Optional
 
+from src.tools._action_args import validate_action_args
 from src.tools._memory import ensure_session_memory
 from src.tools._cancellation import check_cancelled, get_cancel_event
 from src.utils.exceptions import ToolTimeoutError
@@ -44,7 +45,7 @@ DEFINITION: dict = {
                     "description": (
                         "preview: Render the DOM tree with truncated values. Good starting point. "
                         "get_node: Return the outer HTML of the target node, truncated by default. Accepts path or selector. "
-                        "get_attribute: Return one attribute value (not truncated by default). Accepts path or selector. "
+                        "get_attribute: Return one attribute value (never truncated). Accepts path or selector. "
                         "find_nodes: Find elements by CSS selector; returns their paths + truncated markup. "
                         "list_children: List immediate element children as paths + key attributes (no markup)."
                     ),
@@ -59,44 +60,57 @@ DEFINITION: dict = {
                         "'[N]' (Nth element child regardless of tag), "
                         "'#text' or '#text[N]' (text node — rarely needed, must be last step). "
                         "Omit or use [] for document root. "
-                        "Use find_nodes to discover paths by CSS selector."
+                        "Use find_nodes to discover paths by CSS selector. "
+                        "Used by: preview, get_node, get_attribute, list_children."
                     ),
                 },
                 "attribute": {
                     "type": "string",
-                    "description": "Attribute name. Required for get_attribute.",
+                    "description": "Attribute name. Required for get_attribute. Used by: get_attribute.",
                 },
                 "selector": {
                     "type": "string",
                     "description": (
                         "CSS selector string. Required for find_nodes. "
-                        "For get_node/get_attribute, use instead of path to target the first matching element."
+                        "For get_node/get_attribute, use instead of path to target the matching element(s). "
+                        "Used by: get_node, get_attribute, find_nodes."
                     ),
                 },
                 "truncate_chars": {
                     "type": "integer",
-                    "description": f"Max characters per node in output (default {DEFAULT_TRUNCATION_CHARS}). Set to 0 to disable truncation.",
+                    "description": f"Max characters per node in output (default {DEFAULT_TRUNCATION_CHARS}). Set to 0 to disable truncation. Used by: preview, get_node, find_nodes.",
                     "minimum": 0,
                 },
                 "depth": {
                     "type": "integer",
-                    "description": "Max tree depth for preview. Omit for unlimited.",
+                    "description": "Max tree depth for preview. Omit for unlimited. Used by: preview.",
                     "minimum": 1,
                 },
                 "limit": {
                     "type": "integer",
-                    "description": f"Max results for find_nodes (default {DEFAULT_ITEM_LIMIT}). Set to 0 for unlimited.",
+                    "description": f"Max results for find_nodes (default {DEFAULT_ITEM_LIMIT}). Set to 0 for unlimited. Used by: find_nodes.",
                     "minimum": 0,
                 },
                 "output_key": {
                     "type": "string",
-                    "description": "Write result to this session memory key. Supported by get_node and get_attribute.",
+                    "description": "Write result to this session memory key. Used by: get_node, get_attribute.",
                 },
             },
             "required": ["memory_key", "action"],
             "additionalProperties": False,
         },
     },
+}
+
+
+# Arguments each action uses (besides memory_key); anything else is rejected
+# instead of ignored. Keep in sync with the "Used by" notes in DEFINITION.
+ARGS_BY_ACTION: dict[str, tuple[str, ...]] = {
+    "preview": ("path", "truncate_chars", "depth"),
+    "get_node": ("path", "selector", "truncate_chars", "output_key"),
+    "get_attribute": ("path", "selector", "attribute", "output_key"),
+    "find_nodes": ("selector", "truncate_chars", "limit"),
+    "list_children": ("path",),
 }
 
 
@@ -478,6 +492,10 @@ def execute(
         from bs4 import BeautifulSoup
     except ImportError:
         return "Error: beautifulsoup4 is not installed."
+
+    args_error = validate_action_args(args, ARGS_BY_ACTION, ("memory_key",))
+    if args_error:
+        return args_error
 
     memory_key: str = args["memory_key"]
     action: str = args["action"]

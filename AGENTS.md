@@ -112,6 +112,7 @@ when adding JavaScript dependencies; do not hand-edit dependency entries.
 ./slbp --help                              # CLI command overview
 ./slbp server run                         # start the backend/UI/proxy stack
 ./slbp session new                        # create and open a session
+./slbp skill-param set my_skill.key value # non-secret per-skill config (value may be piped)
 ./slbp process-doctor                     # interactive orphan-process cleanup
 ./slbp process-doctor --force-kill-all    # non-interactive cleanup
 ./slbp intense-migration status           # pending heavy data migrations

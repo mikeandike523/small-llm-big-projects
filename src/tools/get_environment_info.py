@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.tools._memory import ensure_session_memory
+from src.tools._memory import ensure_session_memory, validate_memory_target
 from src.utils.env_info import format_environment_info
 
 DEFINITION: dict = {
@@ -26,7 +26,10 @@ DEFINITION: dict = {
                 },
                 "memory_key": {
                     "type": "string",
-                    "description": "The session memory key to write the result to when target='session_memory'.",
+                    "description": (
+                        "The session memory key to write the result to. "
+                        "Required when target is 'session_memory'; must be omitted otherwise."
+                    ),
                 },
             },
             "required": [],
@@ -47,6 +50,10 @@ def execute(
     session_data: dict | None = None,
     special_resources: dict | None = None,
 ) -> str:
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
+
     sr = special_resources or {}
     target: str = args.get("target", "return_value")
     current_cwd = (sr.get("session_current_working_dir") or "").replace("\\", "/")

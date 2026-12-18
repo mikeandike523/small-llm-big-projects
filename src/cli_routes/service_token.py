@@ -6,6 +6,7 @@ import click
 from src.cli_obj import cli
 from src.cli_routes.token.helpers import mask_token
 from src.data import get_pool
+from src.utils.cli.stdin import value_or_stdin
 
 
 @cli.group(name="service-token")
@@ -44,8 +45,9 @@ etc.
               """.strip(),
 )
 @click.argument("provider", type=str, required=True, nargs=1)
-@click.argument("value", type=str, required=True, nargs=1)
+@click.argument("value", type=str, required=False, callback=value_or_stdin)
 def sub_cmd_set(name: str, provider: str, value: str):
+    """Set a service token. VALUE is read from stdin if omitted."""
 
     pool = get_pool()
 

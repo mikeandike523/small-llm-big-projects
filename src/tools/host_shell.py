@@ -9,6 +9,7 @@ ENABLE_REDACTION = True
 from src.tools._subprocess import run_command
 from src.tools._managed_process import run_command_streaming
 from src.tools._autoresponse import get_applicable_rules
+from src.tools._memory import validate_memory_target
 from src.tools._validate_timeout import validate_timeout
 from src.utils.exceptions import ToolTimeoutError, ToolHangError
 from src.terminal.shell_resolver import resolve_cmd as _resolve_cmd
@@ -73,7 +74,7 @@ DEFINITION = {
                 "memory_key": {
                     "type": "string",
                     "description": (
-                        "Required when target is 'session_memory'. "
+                        "Required when target is 'session_memory'; must be omitted otherwise. "
                         "The key to write the command output to."
                     ),
                 },
@@ -147,8 +148,9 @@ def execute(
         "host_shell hang_timeout", hang_timeout, DEFAULT_HANG_TIMEOUT, MAX_HANG_TIMEOUT
     )
 
-    if target == "session_memory" and not memory_key:
-        return f"Error: target={target!r} requires 'memory_key'."
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
 
     sr = special_resources or {}
     on_chunk = sr.get("on_chunk")

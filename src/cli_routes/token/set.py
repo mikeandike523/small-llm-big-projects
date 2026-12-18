@@ -5,6 +5,7 @@ import warnings
 from src.cli_obj import cli
 
 from src.data import get_pool
+from src.utils.cli.stdin import value_came_from_stdin, value_or_stdin
 from src.utils.sql.kv_manager import KVManager
 
 from src.cli_routes.token.helpers import mask_token, resolve_token
@@ -36,13 +37,28 @@ tokens), in which case the endpoint is resolved from known_providers at
 connect time.
 """,
 )
+@click.option(
+    "-y",
+    "--yes",
+    is_flag=True,
+    help="Rotate an existing token without asking (implied when TOKEN is piped)",
+)
 @click.argument("provider", required=True, type=str, nargs=1)
-@click.argument("token", required=True, type=str, nargs=1)
-def sub_cmd_set(name: str, endpoint: Optional[str], provider: str, token: str):
+@click.argument("token", required=False, type=str, callback=value_or_stdin)
+@click.pass_context
+def sub_cmd_set(
+    ctx: click.Context,
+    name: str,
+    endpoint: Optional[str],
+    yes: bool,
+    provider: str,
+    token: str,
+):
     """
     Usage: slbp token set [OPTIONS] PROVIDER TOKEN
 
-    Add or rotate a token for a given provider.
+    Add or rotate a token for a given provider. TOKEN is read from stdin if
+    omitted.
 
     The (provider, name) pair uniquely identifies a token. Calling set on an
     existing pair rotates the token value. With --endpoint the per-token
@@ -57,7 +73,14 @@ def sub_cmd_set(name: str, endpoint: Optional[str], provider: str, token: str):
     slbp token set openai <token_value>
     slbp token set -n token1 anthropic <token_value>
     slbp token set -e https://my.proxy/v1 openai <token_value>
+    <password_manager_command> | slbp token set openai
     """
+
+    # Policy: piping the token implies --yes, since the pipe leaves no stdin to
+    # answer the rotation prompt with. To require an explicit --yes instead,
+    # replace this with `skip_confirm = yes`; a piped rotation then aborts at
+    # the prompt.
+    skip_confirm = yes or value_came_from_stdin(ctx)
 
     pool = get_pool()
     token_name = name or ""
@@ -90,7 +113,7 @@ def sub_cmd_set(name: str, endpoint: Optional[str], provider: str, token: str):
                 )
                 return
 
-            replace = click.confirm(
+            replace = skip_confirm or click.confirm(
                 f'Token for provider "{provider}" name {name_display} already exists. Rotate it?',
                 default=False,
             )

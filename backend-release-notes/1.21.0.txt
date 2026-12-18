@@ -1,0 +1,1 @@
+Add skill-param CLI command for non-secret per-skill configuration (requires DB migration v27). Values for skill-param, service-token, param and token set can now be piped in, and token set has a --yes flag.

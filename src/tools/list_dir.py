@@ -13,6 +13,7 @@ from src.tools._list_dir_utils import (
     _collect_flat,
 )
 from src.tools._cancellation import get_cancel_event
+from src.tools._memory import ensure_session_memory, validate_memory_target
 
 DEFAULT_TIMEOUT = 30  # seconds
 TIMEOUT_HINT = "list_dir timed out; consider restricting traversal depth (use the 'depth' parameter)"
@@ -97,7 +98,7 @@ DEFINITION: dict = {
                     "type": "string",
                     "description": (
                         "The memory key to write the result to. "
-                        "Required when target is 'session_memory'."
+                        "Required when target is 'session_memory'; must be omitted otherwise."
                     ),
                 },
             },
@@ -206,19 +207,6 @@ def _format_text(root_entry: dict, filter_mode: str, show_data: bool) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Session memory helper
-# ---------------------------------------------------------------------------
-
-
-def _ensure_session_memory(session_data: dict) -> dict:
-    memory = session_data.get("memory")
-    if not isinstance(memory, dict):
-        memory = {}
-        session_data["memory"] = memory
-    return memory
-
-
-# ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 
@@ -226,6 +214,10 @@ def _ensure_session_memory(session_data: dict) -> dict:
 def execute(
     args: dict, session_data: dict, special_resources: dict | None = None
 ) -> str:
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
+
     # --- Parse args ---
     sr = special_resources or {}
     cancel_event: threading.Event | None = get_cancel_event(sr)
@@ -297,7 +289,7 @@ def execute(
     if target == "session_memory":
         if session_data is None:
             session_data = {}
-        memory = _ensure_session_memory(session_data)
+        memory = ensure_session_memory(session_data)
         memory[memory_key] = result_str
         return f"Directory listing written to session memory key {memory_key!r}."
 

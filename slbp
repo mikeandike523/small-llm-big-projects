@@ -20,4 +20,12 @@ fi
 
 export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$dn"
 
+# Bash recognizes Git Bash terminals that Python can mistake for a pipe, so check
+# here. Read by src/utils/cli/stdin.py.
+if [ -t 0 ]; then
+	export SLBP_STDIN_IS_TTY=1
+else
+	export SLBP_STDIN_IS_TTY=0
+fi
+
 python "$dn/main.py" "$@"

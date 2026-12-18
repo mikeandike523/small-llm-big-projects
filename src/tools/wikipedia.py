@@ -4,7 +4,7 @@ from urllib.parse import unquote, urlparse
 
 import httpx
 
-from src.utils.http.helpers import ensure_session_memory
+from src.tools._memory import ensure_session_memory, validate_memory_target
 from src.utils.exceptions import ToolTimeoutError
 from src.tools._validate_timeout import validate_timeout
 from src.tools._cancellation import check_cancelled, get_cancel_event
@@ -78,7 +78,7 @@ DEFINITION: dict = {
                     "type": "string",
                     "description": (
                         "The memory key to write results to. "
-                        "Required when target is 'session_memory'."
+                        "Required when target is 'session_memory'; must be omitted otherwise."
                     ),
                 },
                 "timeout": {
@@ -237,8 +237,9 @@ def execute(
         "wikipedia", timeout, DEFAULT_TIMEOUT, MAX_TIMEOUT, min_timeout=MIN_TIMEOUT
     )
 
-    if target == "session_memory" and not memory_key:
-        return "Error: 'memory_key' is required when target is 'session_memory'."
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
 
     # Determine lang + title: try URL parse first, fall back to treating raw as a title.
     parsed = _parse_url(raw)

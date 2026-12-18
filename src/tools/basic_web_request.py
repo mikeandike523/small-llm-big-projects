@@ -20,6 +20,7 @@ from src.utils.http.form_encoding import (
 from src.tools._validate_timeout import validate_timeout
 from src.tools._cancellation import check_cancelled, get_cancel_event
 from src.tools._async_http import request_with_cancel
+from src.tools._memory import validate_memory_target
 from src.utils.exceptions import ToolTimeoutError
 
 DEFAULT_TIMEOUT = 30
@@ -157,7 +158,7 @@ DEFINITION: dict = {
                     "type": "string",
                     "description": (
                         "The memory key to write the file contents to. "
-                        "Required when target is 'session_memory'."
+                        "Required when target is 'session_memory'; must be omitted otherwise."
                     ),
                 },
             },
@@ -201,6 +202,10 @@ def execute(args, session_data, special_resources=None):
         MAX_TIMEOUT,
         min_timeout=MIN_TIMEOUT,
     )
+
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
 
     headers: dict[str, str] = (args.get("headers") or {}).copy()
     body: str | dict | None = args.get("body")
@@ -277,9 +282,6 @@ def execute(args, session_data, special_resources=None):
 
         if len(tokens) == 1 and not any(k.lower() == "authorization" for k in headers):
             headers["Authorization"] = f"Bearer {next(iter(tokens.values()))}"
-
-    if target == "session_memory" and not args.get("memory_key"):
-        return "Error: 'memory_key' is required when target is 'session_memory'."
 
     if content_type is not None:
         headers.setdefault("Content-Type", content_type)

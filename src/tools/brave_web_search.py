@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 from src.tools._cancellation import check_cancelled, get_cancel_event
 from src.tools._async_http import request_with_cancel
+from src.tools._memory import validate_memory_target
 from src.utils.exceptions import ToolTimeoutError
 
 from src.utils.http.helpers import (
@@ -142,7 +143,8 @@ DEFINITION: dict = {
                 "memory_key": {
                     "type": "string",
                     "description": (
-                        "The memory key to write results to. Required when target is 'session_memory'."
+                        "The memory key to write results to. Required when target is 'session_memory'; "
+                        "must be omitted otherwise."
                     ),
                 },
             },
@@ -173,8 +175,9 @@ def execute(
     target: str = args.get("target", "return_value")
     memory_key: str | None = args.get("memory_key")
 
-    if target == "session_memory" and not memory_key:
-        return "Error: 'memory_key' is required when target is 'session_memory'."
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
 
     try:
         tokens, missing = load_latest_service_tokens_from_db(["brave"])

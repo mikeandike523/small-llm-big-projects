@@ -304,6 +304,37 @@ earlier appearance in the conversation as an error.
 Unscoped tools (§1) sidestep all of this — they have no matching skill to be
 tied to and are simply always present.
 
+### Skill params: non-secret configuration
+
+Use skill params for settings a user should be able to change without editing
+your code (account lists, regions, default ids). Secrets belong in service
+tokens instead: skill params are printed unmasked by `slbp skill-param list`.
+
+```bash
+slbp skill-param set my_skill.accounts-list "abc012 erf45 99281"
+jq -c .accounts config.json | slbp skill-param set my_skill.accounts-list
+slbp skill-param get my_skill.accounts-list    # prints only the value
+slbp skill-param list [my_skill]
+slbp skill-param unset my_skill.accounts-list
+```
+
+```python
+from src.utils.skill_params import get_skill_param
+
+raw = get_skill_param("my_skill", "accounts-list")  # str, or None if not set
+if raw is None:
+    return "Error: ask the user to run: slbp skill-param set my_skill.accounts-list ..."
+accounts = raw.split()
+```
+
+- Values are plain strings, returned exactly as stored. Your tool decides the
+  format, e.g. `json.loads(raw)` or `raw.split()`.
+- The name splits at the first dot: `my_skill.api.region` is param `api.region`
+  of skill `my_skill`. Names are case-sensitive.
+- Params are global, so same-named skills in different projects share them. The
+  skill name is not checked against existing skills.
+- The model does not see these values unless your tool returns them.
+
 ---
 
 ## 7. `execute` — the required entry point

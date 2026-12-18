@@ -7,6 +7,7 @@ from termcolor import colored
 
 from src.data import get_pool
 from src.cli_obj import cli
+from src.utils.cli.stdin import value_or_stdin
 from src.utils.sql.kv_manager import KVManager
 from src.utils.profile_utils import require_active_profile, _kv_prefix
 from src.utils.param_registry import (
@@ -154,9 +155,9 @@ def sub_cmd_list():
 
 @param.command(name="set")
 @click.argument("name", type=str)
-@click.argument("value", type=str)
+@click.argument("value", type=str, required=False, callback=value_or_stdin)
 def sub_cmd_set(name, value):
-    """Set a generation parameter."""
+    """Set a generation parameter. VALUE is read from stdin if omitted."""
     typed_value = _parse_and_validate(name, value)
     spec = _REGISTRY[name]
     pool = get_pool()

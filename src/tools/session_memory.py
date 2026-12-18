@@ -4,7 +4,8 @@ import copy
 import json
 import re
 
-from src.tools._memory import ensure_session_memory
+from src.tools._action_args import validate_action_args
+from src.tools._memory import ensure_session_memory, validate_memory_target
 from src.utils.text.line_numbers import add_line_numbers
 from src.tools._cancellation import check_cancelled, get_cancel_event
 
@@ -129,7 +130,8 @@ DEFINITION: dict = {
                     "type": "string",
                     "description": (
                         "Destination session memory key for the extracted value. "
-                        "Required when target='session_memory'. Used by: extract_json."
+                        "Required when target='session_memory'; must be omitted otherwise. "
+                        "Used by: extract_json."
                     ),
                 },
                 "enable_interpret_data": {
@@ -149,6 +151,24 @@ DEFINITION: dict = {
             "additionalProperties": False,
         },
     },
+}
+
+
+# Arguments each action uses; others are rejected. Must match "Used by" notes above.
+ARGS_BY_ACTION: dict[str, tuple[str, ...]] = {
+    "get": ("key", "number_lines"),
+    "set": ("key", "value"),
+    "delete": ("key",),
+    "list": ("prefix", "limit", "offset"),
+    "append": ("key", "text"),
+    "concat": ("key_a", "key_b", "dest_key"),
+    "copy": ("source_key", "dest_key", "force_overwrite"),
+    "rename": ("source_key", "dest_key", "force_overwrite"),
+    "extract_json": (
+        *("key", "path", "path_steps"),
+        *("target", "output_key", "enable_interpret_data"),
+    ),
+    "search_by_regex": ("key", "pattern"),
 }
 
 
@@ -353,6 +373,9 @@ def _do_extract_json(args: dict, memory: dict) -> str:
     target = args.get("target", "return_value")
     interpret = args.get("enable_interpret_data", True)
 
+    if target_error := validate_memory_target(args, "output_key"):
+        return target_error
+
     if has_path and has_steps:
         return "Error: provide either 'path' or 'path_steps', not both."
     if not has_path and not has_steps:
@@ -381,9 +404,7 @@ def _do_extract_json(args: dict, memory: dict) -> str:
         return err
 
     if target == "session_memory":
-        out_key = args.get("output_key")
-        if not out_key:
-            return "Error: target='session_memory' requires output_key."
+        out_key = args["output_key"]
         memory[out_key] = _value_to_str(value, interpret)
         return (
             f"Extracted value from {key!r} at path {path_repr!r} "
@@ -472,6 +493,8 @@ def execute(
     fn = _ACTION_MAP.get(action)
     if fn is None:
         return f"Error: unknown action {action!r}."
+    if args_error := validate_action_args(args, ARGS_BY_ACTION):
+        return args_error
     if action == "search_by_regex":
         return fn(args, memory, get_cancel_event(special_resources))
     return fn(args, memory)

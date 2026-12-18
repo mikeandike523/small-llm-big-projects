@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from src.utils.http.helpers import ensure_session_memory
+from src.tools._memory import ensure_session_memory, validate_memory_target
 from src.tools._validate_timeout import validate_timeout
 from src.tools._cancellation import check_cancelled, get_cancel_event, wait_or_cancel
 from src.tools._async_http import request_with_cancel
@@ -135,7 +135,7 @@ DEFINITION: dict = {
                     "type": "string",
                     "description": (
                         "The memory key to write results to. "
-                        "Required when target is 'session_memory'."
+                        "Required when target is 'session_memory'; must be omitted otherwise."
                     ),
                 },
                 "apply_basic_filters": {
@@ -399,8 +399,9 @@ def execute(
     apply_filters: bool = args.get("apply_basic_filters", True)
     never_truncate_columns: bool = args.get("never_truncate_columns", False)
 
-    if target == "session_memory" and not memory_key:
-        return "Error: 'memory_key' is required when target is 'session_memory'."
+    target_error = validate_memory_target(args)
+    if target_error:
+        return target_error
 
     host = _host(url)
     if not host:
