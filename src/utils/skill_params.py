@@ -4,9 +4,15 @@ Values are opaque strings: the consumer decides whether one is JSON,
 space-delimited, etc. Secrets belong in `service_tokens` instead.
 """
 
+from collections.abc import Callable
+
 from src.data import get_pool
 
 _MAX_NAME_LENGTH = 255  # column width
+
+
+class SkillParamNotSetError(Exception):
+    """An operation needed an existing param, but it is not set."""
 
 
 def parse_skill_param_path(path: str) -> tuple[str, str]:
@@ -51,6 +57,40 @@ def set_skill_param(skill_name: str, name: str, value: str) -> None:
                 (skill_name, name, value),
             )
         conn.commit()
+
+
+def update_skill_param(
+    skill_name: str, name: str, transform: Callable[[str], str]
+) -> None:
+    """Replace the param's value with transform(current value).
+
+    The row stays locked in between, so concurrent updates can't overwrite each
+    other. If transform raises, the value is left as it was. Raises
+    SkillParamNotSetError if the param is not set.
+    """
+    with get_pool().get_connection() as conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT value FROM skill_params
+                    WHERE skill_name = %s AND name = %s
+                    FOR UPDATE
+                    """,
+                    (skill_name, name),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise SkillParamNotSetError(f"'{skill_name}.{name}' is not set.")
+                cur.execute(
+                    "UPDATE skill_params SET value = %s "
+                    "WHERE skill_name = %s AND name = %s",
+                    (transform(row[0]), skill_name, name),
+                )
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
 
 
 def unset_skill_param(skill_name: str, name: str) -> bool:

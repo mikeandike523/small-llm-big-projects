@@ -2,13 +2,22 @@ import click
 from termcolor import colored
 
 from src.cli_obj import cli
+from src.utils.cli.json_edit_args import (
+    JSON_EDIT_USAGE,
+    PrettyPrintCommand,
+    parse_json_edit_args,
+)
 from src.utils.cli.stdin import value_or_stdin
+from src.utils.json_edit import apply_edits, pretty_print
+from src.utils.json_edit_errors import JsonEditArgsError, JsonEditError
 from src.utils.skill_params import (
+    SkillParamNotSetError,
     get_skill_param,
     list_skill_params,
     parse_skill_param_path,
     set_skill_param,
     unset_skill_param,
+    update_skill_param,
 )
 
 
@@ -93,3 +102,47 @@ def sub_cmd_unset(path: tuple[str, str]):
         click.echo(f"Unset '{display}'")
     else:
         click.echo(f"'{display}' is not set.")
+
+
+# Everything after the param name goes to the JSON editor engine as is.
+@skill_param.command(
+    name="edit-json", context_settings={"allow_interspersed_args": False}
+)
+@click.argument("path", metavar="SKILL_NAME.PARAM", callback=_parse_path)
+@click.argument("edit_args", metavar="ACTION ...", nargs=-1, type=click.UNPROCESSED)
+def sub_cmd_edit_json(path: tuple[str, str], edit_args: tuple[str, ...]):
+    """Edit a skill param whose value is JSON.
+
+    \b
+    Actions:
+        set -p PATH (-v VALUE | -s STRING) [-p PATH ...]
+        unset -p PATH [-p PATH ...]
+        pretty-print
+
+    \b
+    Examples:
+        slbp skill-param set trading.accounts "{}"
+        slbp skill-param edit-json trading.accounts set -p main -v "{}"
+        slbp skill-param edit-json trading.accounts set -p main.type -v paper -p main.id -s 12345
+        slbp skill-param edit-json trading.accounts unset -p main.type
+        slbp skill-param edit-json trading.accounts pretty-print
+
+    PATH is dot-separated, and everything before its last key must already
+    exist. -v stores valid JSON as JSON and anything else as a string; -s always
+    stores a string. Edits apply in order, and if one fails nothing is saved.
+    """
+    display = ".".join(path)
+    try:
+        command = parse_json_edit_args(edit_args)
+        if isinstance(command, PrettyPrintCommand):
+            value = get_skill_param(*path)
+            if value is None:
+                raise SkillParamNotSetError(f"'{display}' is not set.")
+            click.echo(pretty_print(value).encode("utf-8"))
+            return
+        update_skill_param(*path, lambda text: apply_edits(text, command.edits))
+    except JsonEditArgsError as exc:
+        raise click.UsageError(f"{exc}\n\nActions:\n{JSON_EDIT_USAGE}") from exc
+    except (JsonEditError, SkillParamNotSetError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Updated '{display}'")

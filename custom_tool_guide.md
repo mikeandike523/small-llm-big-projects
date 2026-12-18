@@ -318,6 +318,19 @@ slbp skill-param list [my_skill]
 slbp skill-param unset my_skill.accounts-list
 ```
 
+If the value is JSON, `edit-json` changes parts of it in place:
+
+```bash
+slbp skill-param set my_skill.accounts "{}"
+slbp skill-param edit-json my_skill.accounts set -p main -v "{}"
+slbp skill-param edit-json my_skill.accounts set -p main.type -v paper -p main.id -s 12345
+slbp skill-param edit-json my_skill.accounts unset -p main.type
+slbp skill-param edit-json my_skill.accounts pretty-print
+```
+
+`-v` stores valid JSON as JSON and anything else as a string; `-s` always stores
+a string, so use it for ids that look like numbers.
+
 ```python
 from src.utils.skill_params import get_skill_param
 

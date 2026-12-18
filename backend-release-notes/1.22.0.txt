@@ -1,0 +1,1 @@
+Add skill-param edit-json for changing JSON skill params in place, with set, unset and pretty-print actions. Backed by a reusable JSON editor engine with explicit error types.
