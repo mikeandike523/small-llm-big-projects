@@ -27,6 +27,7 @@ import sys
 
 import json5
 from fabric import Connection
+from invoke.exceptions import UnexpectedExit
 from paramiko.config import SSHConfig
 
 REPO_ROOT = Path(__file__).parent.parent.resolve()
@@ -96,13 +97,19 @@ aliases = host_aliases(CONFIG["hostname"])
 conn = None
 for i, alias in enumerate(aliases):
     candidate = connection_for(alias)
-    print(f"Connecting to {CONFIG['user']}@{candidate.host} (ssh alias '{alias}') ...")
+    print(
+        f"Connecting to {CONFIG['user']}@{candidate.host} (ssh alias '{alias}') ...",
+        flush=True,
+    )
     try:
         candidate.open()
     except socket.gaierror as e:
         if i == len(aliases) - 1:
             sys.exit(f"DNS lookup failed for '{candidate.host}': {e}")
-        print(f"DNS lookup failed for '{candidate.host}' ({e}); trying fallback ...")
+        print(
+            f"DNS lookup failed for '{candidate.host}' ({e}); trying fallback ...",
+            flush=True,
+        )
         continue
     conn = candidate
     break
@@ -110,5 +117,11 @@ for i, alias in enumerate(aliases):
 # Remote output is UTF-8; invoke otherwise decodes with the Windows locale codepage.
 for stream in (sys.stdout, sys.stderr):
     stream.reconfigure(encoding="utf-8", errors="replace")
-conn.run(CONFIG["command"], echo=True, encoding="utf-8")
-print("Done.")
+print(f"Connected to {conn.host}. Starting remote update ...", flush=True)
+try:
+    conn.run(CONFIG["command"], echo=True, encoding="utf-8")
+except UnexpectedExit as e:
+    exit_code = e.result.exited or 1
+    print(f"Remote update failed with exit code {exit_code}.", file=sys.stderr)
+    sys.exit(exit_code)
+print("Remote update completed successfully.")
