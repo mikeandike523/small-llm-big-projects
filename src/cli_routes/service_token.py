@@ -6,6 +6,7 @@ import click
 from src.cli_obj import cli
 from src.cli_routes.token.helpers import mask_token
 from src.data import get_pool
+from src.utils.cli.confirm import confirm_on_stderr
 from src.utils.cli.stdin import value_or_stdin
 
 
@@ -130,6 +131,46 @@ def sub_cmd_list():
             print("-" * 60)
             for provider, name, value in rows:
                 print(f"{provider:<20} {name or '(no name)':<20} {mask_token(value)}")
+
+
+@service_token.command(name="echo")
+@click.option(
+    "-y", "--yes", is_flag=True, help="Print the value without asking to confirm."
+)
+@click.argument("provider", type=str)
+@click.argument("name", type=str, required=False, default="")
+def sub_cmd_echo(yes: bool, provider: str, name: str):
+    """Print a service token's unmasked value and nothing else.
+
+    \b
+    Examples:
+        slbp service-token echo github
+        slbp service-token echo -y github mytoken | some-command
+
+    PROVIDER and NAME must match exactly; omit NAME for a token stored without
+    one. The prompt and any errors go to stderr, so stdout can be captured.
+    """
+    with get_pool().get_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT name, value FROM service_tokens "
+                "WHERE BINARY provider = BINARY %s ORDER BY name",
+                (provider,),
+            )
+            values = dict(cursor.fetchall())
+
+    if name not in values:
+        requested = f'"{name}"' if name else "(no name)"
+        message = f'Service token {requested} not found for provider "{provider}".'
+        if values:
+            available = ", ".join(f'"{n}"' if n else "(no name)" for n in values)
+            message += f" Available names: {available}."
+        raise click.ClickException(message)
+
+    if not yes:
+        confirm_on_stderr("Echo secure data?", abort=True)
+    # Bytes, so Windows doesn't rewrite newlines as \r\n.
+    click.echo(values[name].encode("utf-8"))
 
 
 @service_token.command(name="remove")
