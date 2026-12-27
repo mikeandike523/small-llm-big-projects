@@ -1,3 +1,4 @@
+import json
 import sys
 from typing import Optional
 
@@ -116,17 +117,38 @@ def _resolve_service_token(
 
 
 @service_token.command(name="list")
-def sub_cmd_list():
-    """List the service tokens currently stored."""
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print a JSON array of {provider, name} objects, without values.",
+)
+@click.option("--provider", help="Only list tokens for this exact provider.")
+def sub_cmd_list(as_json: bool, provider: Optional[str]):
+    """List the service tokens currently stored.
 
-    pool = get_pool()
+    With --json, each provider's tokens are listed oldest first, the order
+    they need to be created in elsewhere for lookups by provider alone to pick
+    the same (newest) token.
+    """
 
-    with pool.get_connection() as conn:
+    where, args = (
+        ("", ())
+        if provider is None
+        else ("WHERE BINARY provider = BINARY %s", (provider,))
+    )
+    order = "provider, created_at, id" if as_json else "provider, name"
+    with get_pool().get_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute(
-                "SELECT provider, name, value FROM service_tokens ORDER BY provider, name"
+                f"SELECT provider, name, value FROM service_tokens {where} ORDER BY {order}",
+                args,
             )
             rows = cursor.fetchall()
+            if as_json:
+                names = [{"provider": p, "name": n} for p, n, _ in rows]
+                click.echo(json.dumps(names, ensure_ascii=False))
+                return
             print(f"{'Provider':<20} {'Name':<20} {'Token Value'}")
             print("-" * 60)
             for provider, name, value in rows:

@@ -1,3 +1,5 @@
+import json
+
 import click
 from termcolor import colored
 
@@ -68,10 +70,20 @@ def sub_cmd_get(path: tuple[str, str]):
 
 
 @skill_param.command(name="list")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print a JSON array of {skill_name, name} objects, without values.",
+)
 @click.argument("skill_name", required=False)
-def sub_cmd_list(skill_name: str | None):
+def sub_cmd_list(as_json: bool, skill_name: str | None):
     """List skill params, optionally for one skill."""
     rows = list_skill_params(skill_name)
+    if as_json:
+        names = [{"skill_name": s, "name": n} for s, n, _ in rows]
+        click.echo(json.dumps(names, ensure_ascii=False))
+        return
     if not rows:
         suffix = f" for skill '{skill_name}'" if skill_name else ""
         click.echo(f"No skill params set{suffix}.")
